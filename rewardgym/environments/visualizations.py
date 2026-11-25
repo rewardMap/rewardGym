@@ -5,7 +5,7 @@ from networkx import NetworkXException
 
 from ..render import EnvironmentContext, StepContext
 from ..utils import get_starting_nodes, get_stripped_graph
-from .env_parts import EnviromentTracker, Event
+from .env_parts import EnvironmentTracker, Event
 
 
 def plot_env_graph(env):
@@ -88,7 +88,7 @@ def preview_routine(routine, mode="simulation", step_context=None) -> list[Event
     if step_context is not None:
         context_default.update(step_context)
 
-    tracker = EnviromentTracker()
+    tracker = EnvironmentTracker()
     ec = EnvironmentContext(mode=mode)
     st = StepContext(env_context=ec, tracker=tracker, **context_default)
 

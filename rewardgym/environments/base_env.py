@@ -10,7 +10,7 @@ import numpy as np
 
 from ..utils import check_random_state
 from ..validation import check_availability
-from .env_parts import ActionLayout, EnviromentTracker
+from .env_parts import ActionLayout, EnvironmentTracker
 
 
 class BaseEnv(Env):
@@ -39,11 +39,19 @@ class BaseEnv(Env):
         reward_locations : dict
             Which location in the graph are associated with a reward.
         render_backend : str, optional
-            If using rendering or not, by default None
+            Not implemented in BaseEnv, but used for RenderEnv, keep as None.
         info_dict : dict, optional
             Additional information, that should be associated with a node, by default defaultdict(int)
         random_state : Union[int, np.random.Generator], optional
             The random_state associated with the environment, creates a generator, by default 1000
+        name: str, optional
+            Name of the environment
+        n_actions: int, optional
+            The number of actions available to the agent.
+        reduced_actions: int, optional
+            If he action spaces are smaller than the number of actions in the graph / state.
+            It's mostly a tool to simplify modeling, e.g. in the risk-sensitive task there are 5 potential options,
+            but only two are on the screen at one time.
         """
 
         # It should be possible to use wrapper for one-hot, so no box and other handling necessary (might need an
@@ -94,8 +102,10 @@ class BaseEnv(Env):
         self.window = None
         self.clock = None
         self.reward = None
+        self.condition = None
+
         self.name = name
-        self.tracker = EnviromentTracker()
+        self.tracker = EnvironmentTracker()
 
     def _get_obs(self) -> int:
         """
@@ -113,7 +123,7 @@ class BaseEnv(Env):
 
     def _get_info(self) -> dict:
         """
-        Returns the info stored in the info_dict.
+        Returns the info stored in self.info_dict for the agent's current location.
 
         Returns
         -------
@@ -142,7 +152,8 @@ class BaseEnv(Env):
     ) -> tuple[int | np.array, dict]:
         """
         Resetting the environment, moving everything to start.
-        Using conditions and agent_locations to specify task features.
+        Using conditions and agent_locations to specify task features. If the
+        position in the graph is a skip node, a step will be performed.
 
         Parameters
         ----------

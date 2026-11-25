@@ -104,7 +104,7 @@ class Event:
     name: str | None = None
 
 
-class EnviromentTracker:
+class EnvironmentTracker:
     def __init__(self):
         self.steps = []
 
