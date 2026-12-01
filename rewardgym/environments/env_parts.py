@@ -1,5 +1,5 @@
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 from ..render.contexts import StepContext
@@ -131,11 +131,31 @@ class EnvironmentTracker:
             current_step.action = event.action
 
     def finalize_step(
-        self, reward: int | float or None = None, next_obs: Any | None = None
+        self,
+        reward: int | float or None = None,
+        next_obs: Any | None = None,
+        action: Any | None = None,
     ):
         current_step = self.steps[-1]
         current_step.reward = reward
         current_step.next_obs = next_obs
+
+        if current_step.action is None and action is not None:
+            current_step.action = action
+
+    def get_field(self, step_field: str) -> list:
+        """Return the values of a Step field for all steps."""
+
+        if step_field not in Step.__dataclass_fields__:
+            raise ValueError(f"{step_field} is not a step property")
+
+        return [getattr(step, step_field) for step in self.steps]
+
+    def get_data(self) -> dict[str, list]:
+        return {
+            field.name: [getattr(step, field.name) for step in self.steps]
+            for field in fields(Step)
+        }
 
 
 @dataclass
