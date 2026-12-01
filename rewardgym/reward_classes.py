@@ -94,4 +94,23 @@ class PseudoRandomReward(BaseReward):
         ).tolist()
 
     def reset(self):
-        self.rewards = self._generate_sequence()
+        self._generate_sequence()
+
+
+class RewardRelation:
+    def __init__(self, reward_nodes):
+        self.reward_nodes = reward_nodes
+
+    def apply(self, current_node=None, reward_locations=None):
+        raise NotImplementedError
+
+
+class UpdateOtherRewards(RewardRelation):
+    def apply(self, current_node=None, reward_locations=None):
+        if reward_locations is None:
+            return
+
+        if current_node in self.reward_nodes:
+            for rw in self.reward_nodes:
+                if rw != current_node:
+                    reward_locations[rw]()
