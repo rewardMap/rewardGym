@@ -8,7 +8,10 @@ from ..utils import get_starting_nodes, get_stripped_graph
 from .env_parts import EnvironmentTracker, Event
 
 
-def plot_env_graph(env):
+def plot_env_graph(env, ax=None):
+    if ax is None:
+        _, ax = plt.subplots()
+
     strip_graph = get_stripped_graph(env.graph)
 
     starting_node = get_starting_nodes(env.graph)
@@ -27,6 +30,7 @@ def plot_env_graph(env):
     nx.draw_networkx_nodes(
         nd,
         pos,
+        ax=ax,
         node_size=200,
         nodelist=reward_nodes,
         node_color="tab:orange",
@@ -35,24 +39,32 @@ def plot_env_graph(env):
     nx.draw_networkx_nodes(
         nd,
         pos,
+        ax=ax,
         node_size=200,
         nodelist=starting_node,
         node_color="tab:blue",
         node_shape="D",
     )
     nx.draw_networkx_nodes(
-        nd, pos, node_size=200, nodelist=other_nodes, node_color="tab:green"
+        nd,
+        pos,
+        node_size=200,
+        nodelist=other_nodes,
+        node_color="tab:green",
+        ax=ax,
     )
-    nx.draw_networkx_edges(nd, pos, alpha=0.5, width=2)
+    nx.draw_networkx_edges(nd, pos, alpha=0.5, width=2, ax=ax)
 
     labels = {ii: f"{ii}" for ii in nodes}
-    nx.draw_networkx_labels(nd, pos, labels=labels)
+    nx.draw_networkx_labels(nd, pos, labels=labels, ax=ax)
 
     rew_patch = mpatches.Patch(color="tab:orange", label="reward locations")
     start_patch = mpatches.Patch(color="tab:blue", label="starting locations")
     misc_patch = mpatches.Patch(color="tab:green", label="other")
 
-    plt.legend(handles=[rew_patch, start_patch, misc_patch])
+    ax.legend(handles=[rew_patch, start_patch, misc_patch])
+
+    return ax
 
 
 def preview_routine(routine, mode="simulation", step_context=None) -> list[Event]:
