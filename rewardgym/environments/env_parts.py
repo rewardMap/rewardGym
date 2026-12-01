@@ -157,6 +157,9 @@ class EnvironmentTracker:
             for field in fields(Step)
         }
 
+    def reset(self):
+        self.steps = []
+
 
 @dataclass
 class ResponsePending:
