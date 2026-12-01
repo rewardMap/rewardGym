@@ -22,7 +22,6 @@ def test_Qagent_smokescreens():
                 agent,
                 0,
                 None,
-                step_reward=envname in ["two-step"],
             )
 
 
@@ -47,7 +46,6 @@ def test_ValenceQagent_smokescreens():
                     agent,
                     0,
                     None,
-                    step_reward=envname == "two-step",
                 )
 
 
@@ -69,5 +67,4 @@ def test_RandomAgent_smokescreens():
                     agent,
                     0,
                     None,
-                    step_reward=envname == "two-step",
                 )

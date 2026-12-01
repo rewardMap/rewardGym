@@ -199,7 +199,7 @@ class BaseEnv(Env):
             self._render_frame(info)
 
         if info["skip-node"]:
-            observation, _, _, _, info = self.step(info["avail-actions"][0], False)
+            observation, _, _, _, info = self.step(info["avail-actions"][0])
 
         return observation, info
 

@@ -11,7 +11,6 @@ def run_single_episode(
     starting_position: int,
     condition: int,
     update_agent: bool = True,
-    step_reward: bool = False,
 ) -> list | float:
     """
     Runs a single episode of a task.
@@ -28,8 +27,6 @@ def run_single_episode(
         Which condition the agent is in.
     update_agent : bool, optional
         If the agent should update internal states, by default True
-    step_reward : bool, optional
-        If all rewards should be triggered e.g. in two-step task, by default False
 
     Returns
     -------
@@ -46,9 +43,7 @@ def run_single_episode(
     while not done:
         action = agent.get_action(obs, info["avail-actions"])
 
-        next_obs, reward, terminated, truncated, info = env.step(
-            action, step_reward=step_reward
-        )
+        next_obs, reward, terminated, truncated, info = env.step(action)
 
         if update_agent:
             agent.update(obs, action, reward, terminated, next_obs, info=info)

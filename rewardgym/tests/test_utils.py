@@ -171,7 +171,6 @@ def test_run_episode_smokescreen():
                 agent,
                 0,
                 None,
-                step_reward=envname == "two-step",
             )
 
 
