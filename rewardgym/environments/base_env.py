@@ -76,6 +76,8 @@ class BaseEnv(Env):
         self.observation_space = Discrete(self.n_states)
 
         self.random_state = check_random_state(random_state)
+        reward_locations = reward_locations.copy()
+        self.reward_relations = reward_locations.pop("reward_relations", [])
         self.reward_locations = reward_locations
 
         if info_dict is None:
@@ -202,7 +204,7 @@ class BaseEnv(Env):
         return observation, info
 
     def step(
-        self, action: int | None = None, step_reward: bool = False
+        self, action: int | None = None
     ) -> tuple[int | np.array, int, bool, bool, dict]:
         """
         Stepping through the graph - acquire a new observation in the graph.
@@ -211,10 +213,6 @@ class BaseEnv(Env):
         ----------
         action : int, optional
             the action made by an agent, by default None
-        step_reward : bool, optional
-            Only necessary, if rewards are episode sensitive, if True calls
-            all reward objects, not only the selected one (while ignoring their output),
-            by default False
 
         Returns
         -------
@@ -236,9 +234,7 @@ class BaseEnv(Env):
 
         terminated = len(self.graph[next_position]) == 0
 
-        self.reward = self._reward_handling(
-            terminated=terminated, step_reward=step_reward
-        )
+        self.reward = self._reward_handling()
 
         observation = self._get_obs()
         self.tracker.finalize_step(
@@ -341,19 +337,18 @@ class BaseEnv(Env):
 
         return current_graph[action]
 
-    def _reward_handling(self, terminated, step_reward):
-        if terminated:
-            if self.condition is not None and "reward" in self.condition:
-                reward = self.condition["reward"]
-            else:
-                reward = self.reward_locations[self.agent_location]()
-            # Stepping rewards, e.g. if the whole environment changes (as in two-step task)
-            if step_reward:
-                for rw in self.reward_locations:
-                    if self.agent_location != rw:
-                        self.reward_locations[rw]()
+    def _reward_handling(self):
+        if self.condition is not None and "reward" in self.condition:
+            reward = self.condition["reward"]
+        elif self.agent_location in self.reward_locations:
+            reward = self.reward_locations[self.agent_location]()
         else:
             reward = 0
+
+        for relation in self.reward_relations:
+            relation.apply(
+                current_node=self.agent_location, reward_locations=self.reward_locations
+            )
 
         return reward
 
