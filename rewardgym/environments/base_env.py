@@ -241,8 +241,12 @@ class BaseEnv(Env):
         )
 
         observation = self._get_obs()
-        self.tracker.finalize_step(reward=self.reward, next_obs=observation)
-        self.tracker.add_step(obs=observation)
+        self.tracker.finalize_step(
+            reward=self.reward, next_obs=observation, action=action
+        )
+
+        if not terminated:
+            self.tracker.add_step(obs=observation)
 
         info = self._get_info()
 
