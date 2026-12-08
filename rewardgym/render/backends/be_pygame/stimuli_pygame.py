@@ -281,6 +281,7 @@ class PygameTextStim(PygameBaseStim):
         anchorHoriz=None,
         units=None,
         opacity: float = 1.0,
+        ori: float = 0.0,
         **kwargs,
     ):
         super().__init__(win=win, name=name, pos=pos, opacity=opacity)
@@ -302,6 +303,8 @@ class PygameTextStim(PygameBaseStim):
         self.anchorHoriz = anchorHoriz
         self.units = units
 
+        self.ori = ori
+
     def setText(self, text):
         self.text = text
 
@@ -322,6 +325,9 @@ class PygameTextStim(PygameBaseStim):
                 True,
                 self.color,
             )
+
+            if self.ori != 0:
+                surface = pygame.transform.rotozoom(surface, angle=-self.ori, scale=1.0)
 
             alpha = int(self.opacity * 255)
             surface.set_alpha(alpha)
