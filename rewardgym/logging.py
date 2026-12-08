@@ -1,6 +1,19 @@
 from psylog import BaseLogger, CategoryConfig, LogMode
+from psylog.interfaces import SystemClock
+import time
 
 from .protocols import ClockProtocol, LoggerProtocol
+
+
+class TimeClock(SystemClock):
+    """
+    Simple Clock not really intended for use in experiments.
+    But I does the trick for testing etc. Subtracts the time at creation, to
+    get more useful seconds.
+    """
+
+    def reset(self):
+        self.init_time = time.time()
 
 
 class ExperimentLogger(BaseLogger, LoggerProtocol):
@@ -12,9 +25,9 @@ class ExperimentLogger(BaseLogger, LoggerProtocol):
         self,
         file_name: str | None,
         clock: ClockProtocol | None = None,
-        participant_id: str = "n/a",
-        task: str = "hcp",
-        run: int = 1,
+        participant_id: str | None = None,
+        task: str | None = None,
+        run: int | None = None,
         sep: str = "\t",
         na: str = "n/a",
         categories=None,
@@ -44,17 +57,20 @@ class ExperimentLogger(BaseLogger, LoggerProtocol):
         if categories is None:
             categories = get_rewardmap_defaults()
 
+        static_columns = {
+            k: v
+            for k, v in zip(
+                ["participant_id", "task", "run"], [participant_id, task, run]
+            )
+            if v is not None
+        }
         # Initialize ParentLogger with base parameters
         super().__init__(
             file_name=file_name,
             sep=sep,
             na=na,
             categories=get_rewardmap_defaults(),
-            static_columns={
-                "participant_id": participant_id,
-                "task": task,
-                "run": run,
-            },
+            static_columns=static_columns,
             clock=clock,
         )
 
@@ -68,6 +84,12 @@ class ExperimentLogger(BaseLogger, LoggerProtocol):
                 and self.categories_dict[k].mode == LogMode.STATE
             ):
                 self.categories_dict[k].set_state(v)
+
+    def get_data_file(self):
+        if self.file_name is None:
+            return self._output.data
+        else:
+            return self.file_name
 
 
 def get_rewardmap_defaults():
