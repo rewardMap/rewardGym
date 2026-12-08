@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import warnings
 
 import numpy as np
 
@@ -72,7 +73,16 @@ class RenderEnv(BaseEnv):
         logger: LoggerProtocol | None = None,
         input_handler: InputProtocol | None = None,
         clock: ClockProtocol | None = None,
+        force_setup: bool = False,
     ):
+        if self.is_setup and not force_setup:
+            warnings.warn(
+                "Environment is already setup. Doing nothing. If you want to "
+                "force a recreation of contexts and stimulis use 'force_setup=True'."
+            )
+
+            return
+
         self.context = EnvironmentContext(
             window=window,
             logger=logger,
@@ -85,7 +95,7 @@ class RenderEnv(BaseEnv):
         for node in self.graph:
             if "render" in self.info_dict[node]:
                 for stim in self.info_dict[node]["render"]:
-                    if not stim.is_setup:
+                    if not stim.is_setup or force_setup:
                         stim.setup(self.context)
 
         self.is_setup = True
