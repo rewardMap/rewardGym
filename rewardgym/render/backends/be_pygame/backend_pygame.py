@@ -18,9 +18,9 @@ class PygameBackend(RewardGymBackend):
 
     def setup(self, context: EnvironmentContext):
         if context.clock is None:
-            from psylog.interfaces import SystemClock
+            from ....logging import TimeClock
 
-            context.clock = SystemClock()
+            context.clock = TimeClock()
 
         if context.window is None:
             context.window = PygameWindow()
@@ -51,6 +51,7 @@ class PygameBackendHeadless(RewardGymBackend):
 
         if context.logger is None:
             context.logger = ExperimentLogger(file_name=None, clock=context.clock)
+            context.logger.create()
 
         if context.input_handler is None:
             context.input_handler = SimulationInput(clock=context.clock)
@@ -160,6 +161,7 @@ class PygameWindow:
 
     def close(self):
         pygame.display.quit()
+        pygame.quit()
 
     def psychopy_to_pygame(self, pos):
         x = self.width / 2 + pos[0]
@@ -202,7 +204,8 @@ class PygameInput(BaseInputHandler):
     def _close(self):
         if self.win is not None:
             self.win.close()
-        pygame.quit()
+        else:
+            pygame.quit()
 
         raise ExperimentQuit()
 

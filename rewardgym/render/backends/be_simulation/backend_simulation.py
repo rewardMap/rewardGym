@@ -23,7 +23,7 @@ class SimulationBackend(RewardGymBackend):
 
         if context.logger is None:
             context.logger = ExperimentLogger(file_name=None, clock=context.clock)
-
+            context.logger.create()
         if context.input_handler is None:
             context.input_handler = SimulationInput(context.clock)
 
