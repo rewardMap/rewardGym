@@ -78,8 +78,6 @@ class DynamicRoutine(BaseRoutine):
             temp = self.callback_before_draw(self, context) or {}
             state.update(temp)
 
-        stim_onset = context.get_time()
-
         if self.draw_list is None:
             self.draw_list = self.stimuli.keys()
 
@@ -92,7 +90,9 @@ class DynamicRoutine(BaseRoutine):
             flip_value = context.render.flip()
 
         stim_onset = (
-            flip_value.timestamp if flip_value.timestamp is not None else stim_onset
+            flip_value.timestamp
+            if flip_value.timestamp is not None
+            else context.get_time()
         )
 
         context.render.wait(

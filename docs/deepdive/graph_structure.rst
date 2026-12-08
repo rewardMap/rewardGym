@@ -65,7 +65,7 @@ RewardGym uses a more detailed graph structure under the hood, which allows for
 greater controllability (e.g. in experiments).
 
 Instead of associating a node only with a list of possible outcomes or a tuple of outcomes
-and probabilities, a node is can be associated with a dictionary.
+and probabilities, a node can be associated with a dictionary.
 
 .. code-block:: python
 

@@ -107,5 +107,6 @@ def preview_routine(routine, mode="simulation", step_context=None) -> list[Event
     tracker.add_step()
     routine.setup(ec)
     routine.present(st)
+    ec.window.close()
 
     return tracker.steps[-1]
