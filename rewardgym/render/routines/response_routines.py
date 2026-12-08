@@ -150,12 +150,13 @@ class ActionRoutine(BaseRoutine):
         response = response_handling(
             self, context, response_window_onset=response_window_onset
         )
-
+        # It's awkward but hasn't been needed otherwise:
+        tracker_rt = self.duration - response[1]
         context.tracker.add_event(
             frame=flip_value.frame,
             duration=self.duration,
             action=response[0],
-            reaction_time=response[1],
+            reaction_time=tracker_rt,
             name=self.rl_label,
         )
 
@@ -255,7 +256,7 @@ class NAFCRoutine(ActionRoutine):
         highlight_selected: bool = True,
         highlight_definition: RectangleDefinition | None = None,
     ):
-        self.presentation_settings: PresentationSettings = {
+        self.presentation_settings_default: PresentationSettings = {
             "duration_after": None,
             "rl_label_before": None,
             "rl_label_after": None,
@@ -263,6 +264,14 @@ class NAFCRoutine(ActionRoutine):
             "name_after": "selection",
             "present_after": True,
         }
+
+        if presentation_settings is not None:
+            presentation_settings_default = {
+                **self.presentation_settings_default,
+                **presentation_settings,
+            }
+        else:
+            presentation_settings_default = presentation_settings
 
         self.positions = positions
         self.randomize_positions = randomize_positions
@@ -311,13 +320,8 @@ class NAFCRoutine(ActionRoutine):
             detect_too_early=detect_too_early,
             too_early_action=too_early_action,
             too_early_warning=too_early_warning,
-            presentation_settings=presentation_settings,
+            presentation_settings=presentation_settings_default,
         )
-        if presentation_settings is not None:
-            self.presentation_settings = {
-                **self.presentation_settings,
-                **presentation_settings,
-            }
 
 
 class ChangeSceneAfterAction(ActionRoutine):
