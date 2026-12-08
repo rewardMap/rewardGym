@@ -1,7 +1,7 @@
 # ---
 # jupyter:
 #   jupytext:
-#     formats: ipynb,py:percent
+#     formats: ipynb,py:percent,md
 #     text_representation:
 #       extension: .py
 #       format_name: percent
@@ -20,6 +20,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 # %% [markdown]
+# # TODOS
+#
+# - [ ] AutoAction needs to properly track
+# - [ ] NAFC needs to terminate if no actions has been presented - probably via callbacks or presentation status
+
+# %% [markdown]
 # # The tutorial to rule them all
 
 # %% [markdown]
@@ -35,7 +41,7 @@ import numpy as np
 #
 # This will be done using common tasks as examples.
 
-# %% [markdown] jp-MarkdownHeadingCollapsed=true
+# %% [markdown]
 # # The environment
 #
 # For `rewardgym` we borrow the term *environment* from the reinforcement learning community to describe a *task* or an *experiment*. We also set *trials* equivalent to *episodes*. Where a trial in `rewardgym` describes the individual steps or phases of a *trial*. At the end of an *episode*, we `reset` the environment and start again.
@@ -188,12 +194,14 @@ for e in range(n_episodes):
 # %%
 print(cc_environment.tracker.steps[0])
 # Retrieve a dictionary of all the fields data:
-bandit_data = cc_environment.tracker.get_data()
+cc_data = cc_environment.tracker.get_data()
 
 fig, axes = plt.subplots(1, 1, figsize=(5, 2))
-axes.plot(bandit_data["reward"], "--")
-axes.scatter(np.arange(n_episodes), bandit_data["reward"], c=bandit_data["next_obs"])
-axes.set(title="bandit env: rewards", ylabel="reward and next_obs", xlabel="trial")
+axes.plot(cc_data["reward"], "--")
+axes.scatter(np.arange(n_episodes), cc_data["reward"], c=cc_data["next_obs"])
+axes.set(
+    title="conditioning env: rewards", ylabel="reward and next_obs", xlabel="trial"
+)
 
 # %% [markdown]
 # Probabilistic transitions can also be tied to multiple actions. For example in the classic two-step task, the graph would look like this:
@@ -278,12 +286,12 @@ axes.set(title="bandit env: rewards", ylabel="reward and next_obs", xlabel="tria
 #
 # `rewardgym` has a different focus - using the RL language to collect data to model experiment, do simulations and collect data from real participants. And a key feature for this is being able to describe the experiment in more detail, for example by providing rendering information.
 #
-# The most important feature since the `1.0.0`release of `rewardgym` is that rendering is backend indepedent. Early versions needed to implement e.g. PsychoPy and Pygame render information separately and had to make sure that simulation code actually matches the rendering code. This is not necessary anymore. A single task definition allows the swapping of presentation, simulation, and input modes seamlessly.
+# The most important feature since the `1.0.0`release of `rewardgym` is that rendering is backend indepedent. Early versions needed to implement PsychoPy and Pygame rendering separately and had to make sure that simulation code actually matches the rendering code. This is not necessary anymore. A single task definition allows the swapping of presentation, simulation, and input modes seamlessly.
 
 # %% [markdown]
 # ## The core idea
 #
-# In `rewardgym` we utilize directed graphs, which were introduced in the previous section. These graphs describe how an agent moves through a given trial in an experiment. Observations or states have only very abstract meanings, e.g. state `0` in the bandit example means there are two options, the agents chooses one. Rendering is putting some color in the abstraction.
+# In `rewardgym` we utilize directed graphs, which were introduced in the previous section. These graphs describe how an agent moves through a given trial in an experiment. Observations or states have only very abstract meanings, e.g. state `0` in the bandit example means there are two options, the agents chooses one. Rendering is putting some color on the abstraction.
 #
 # ### Routines
 # For rendering, we add a list to each node in the graph, that describes the order of presentations which typically ends in action collection.
@@ -352,13 +360,518 @@ step = preview_routine(
 # I strongly recommend not to use psychopy or pygame as modes in the preview_routine function, windows are not automatically closed after wa
 # The step here is the same, as recorded by the environment.tracker object.
 
-# When using `pygame-headless`, the image is stored in the events:
+# When using `pygame-headless`, the image is stored in the Events dataclass:
 fig, ax = plt.subplots(1, 1)
 ax.imshow(step.events[-1].frame)
 ax.axis("off")
 
-# %%
+# %% [markdown]
+# ## Finessing the Bandit Task
+#
+# With these tools in hand it is possible to bring the bandit task to life.
+#
+# The bandit task uses the structure below:
 
 # %%
+from rewardgym.reward_classes import BaseReward
+
+bandit_graph = {0: [1, 2], 1: [], 2: []}
+
+bandit_rewards = {
+    1: BaseReward([1, 0], p=[0.5, 0.5], random_state=2026),
+    2: BaseReward([1, 0], p=[0.8, 0.2], random_state=2026),
+}
+
+# %% [markdown]
+# The first note is a decision between two different branches in the graph, the two bandits - i.e. two different stimuli. The decision leads to a terminal node, where the reward will be provided.
+#
+# In a more classical psychological experiment, this could mean: The experiment starts with a fixation cross, then two stimuli are presented on the left and right side of the screen, the participant presses a button, highlighting one of the stimuli, and finally the reward is displayed on the screen.
+#
+# `rewardgym` has a small gallery of available stimuli, so we rely on these for convenience, we will use robots from the gonogno task as "bandits". But any path to an image or an image array will do.
+#
+# Below will be a worked example on how to setup the experiment. We will use the `NAFCRoutine` for action collection in the first step. This routine was designed for N-alternative forced choice situations, such as this here and includes response highlighting after response collection. We will also use the `FeedBackRoutine` which as a few useful callbacks for reward presentations.
 
 # %%
+from rewardgym.render.stimuli import robot_images  # getting the Robot images
+from rewardgym.render.stimulus_definitions import (
+    ImageDefinition,
+)  # We already have access to TextDefinitions
+from rewardgym.render.routines import (
+    NAFCRoutine,
+    FeedBackRoutine,
+)  # The presentation routine is also already loaded.
+
+# First we set up the individual elements, they could also be defined in the routines directly:
+fixation = TextDefinition(
+    text="+",
+    name="fixation",
+    height=90,
+    autoDraw=True,  # Using autodraw here, because we want the fixation cross on the screen at all times.
+)
+
+stimulus1 = ImageDefinition(
+    image=robot_images.draw_robot(body_color="blue", second_color="blue"),
+    name="stim1",
+    pos=(-300, 0),  # Left side of the screen, but not really needed due to NAFCRoutine.
+)
+
+stimulus2 = ImageDefinition(
+    image=robot_images.draw_robot(body_color="orange", second_color="orange"),
+    name="stim2",
+    pos=(300, 0),
+)
+
+reward = TextDefinition(text=": )", name="win", height=100, ori=90, pos=(0, 125))
+noreward = TextDefinition(text=": |", name="lose", height=100, ori=90, pos=(0, 125))
+
+response_collection = NAFCRoutine(
+    name="response",  # would recomment 'response' for response collection routines.
+    key_dict={
+        "left": 0,
+        "right": 1,
+    },  # Mapping of buttons, many to one mapping is possible.
+    stimulus_mapping={0: stimulus1, 1: stimulus2},  # Mapping buttons to stimuli
+    scene_stimuli=[],  # If there would be other stimuli on the screen, that are not selectable stimuli.
+    rl_label="action",  # The logger uses 'rl_labels' to simplify analysis later.
+    presentation_settings={  # These are setting for action routines.
+        "rl_label_before": "obs",
+        "duration_after": 1.0,  # The duration of the feedback
+    },  # Stimulus presentation is the initial 'observation'
+    positions={0: (-300, 0), 1: (300, 0)},
+    duration=3.0,  # Three second duration
+)  # Otherwise we use the routine's defaults
+
+feedback = FeedBackRoutine(
+    show_bar=False,
+    feedback_stim={
+        "win": reward,
+        "zero": noreward,
+    },  # Stimuli can be assigned to specific reward outcomes.
+    rl_label="reward",
+    show_feedbackstim=True,
+    name="reward",
+    duration=1.0,
+    reward_text_template="",  # To not overload on switches: simply set the reward_text_templat to "" empty, to supress rendering.
+)
+
+# Now we can put it all into a dictionary of dictionary. What we are doing here is to augment each state of the original graph, with "render" information.
+bandit_render = {
+    0: {
+        "render": [
+            PresentationRoutine(
+                stimulus_definitions=[fixation], name="fixation", duration=0.5
+            ),
+            response_collection,
+        ]
+    },
+    1: {"render": [feedback]},
+    2: {"render": [feedback]},
+}
+
+
+# %%
+from rewardgym.environments import RenderEnv
+
+bandit_env = RenderEnv(
+    environment_graph=bandit_graph,
+    reward_locations=bandit_rewards,
+    name="bandit",
+    n_actions=2,
+    render_backend="pygame-headless",
+    info_dict=bandit_render,
+)
+
+# %% [markdown]
+# The `bandit_env` we created needs one more step, before it can be actually used - it needs to be `setup`. During `setup` the context based on the `render_backend` is created. If you want to use a different `Window` (highly recommended), for example when using PsychoPy, this would be the place for it.
+#
+# *Note: While `pygame` and `simulation` use their own backend implementations for `Window`, when using PsychoPy, you can provide a PsychoPy `Window` object*.
+#
+# The `setup` call also prepares the stimulus objects from `StimulusDefinitions`. For example in PsychoPy, a `TextDefinition` is used as the input to create a `psychopy.visual.TextStim` object. Again, `simulation` and `pygame` backends use `rewardgym` specific implementations that mirror `PsychoPy`, so we can use `psychopy.visual` stimuli without adding any compatibility layer.
+
+# %%
+bandit_env.setup(
+    force_setup=True
+)  # You might now see the pygame window pop up in your task-bar.
+# Im necessary clean up:
+bandit_env.tracker.reset()
+bandit_env.context.clock.reset()
+
+# %% [markdown]
+# With these steps in place, we can now step through the environment one by one. For a first test, we do so without the loop.
+
+# %%
+obs, info = bandit_env.reset()
+
+# Because we are in a simulation mode, we need explictly need the environment to inject an action and then collect it:
+bandit_env.simulate_response(
+    action=1,  # select stimulus 1
+    rt=0.5,
+)  # reaction time in seconds
+bandit_env.get_pending_action()  # Consume the simulated action.
+
+obs_next, reward, terminated, truncated, info = bandit_env.step(
+    bandit_env.action
+)  # action is stored in the environment
+
+# You will need to execute the setup cell above to run again
+bandit_env.close()
+
+# %% [markdown]
+# Let's visualize what has happened. We can do this by looping through the collected frames that are stored in the tracker.
+
+# %%
+n_events = sum([len(i.events) for i in bandit_env.tracker.steps])
+fig, axes = plt.subplots(1, n_events, figsize=(15, 5))
+axes = axes.flatten()
+
+c = 0
+for st in bandit_env.tracker.steps:
+    for ev in st.events:
+        if ev.frame is not None:
+            axes[c].imshow(ev.frame)
+            axes[c].axis("off")
+            axes[c].set(
+                title=f"Duration: {ev.duration}, Name: {ev.name}, RT: {ev.reaction_time}",
+            )
+        c += 1
+
+plt.tight_layout()
+
+# %% [markdown]
+# If you are running larger experiments, it might be worth to collect non-frame information and reset the env.tracker each episode.
+
+# %% [markdown]
+# ## Logging
+#
+# The creation of the context automatically also creates an `rewardgym.logging.ExperimentLogger` instance. This is a `rewardgym` specialized wrapper around [psylog](https://github.com/SRSteinkamp/psylog), which I would recommend using at this time: Logging will fail if columns in the logger are not present.
+#
+# Also be aware that you need to call `ExperimentLogger.create()` once a logger instace has been created. When writing to file, there will be an error otherwise. But due to a bug in `psylog`, `file_name=None`, i.e. writing to a dictionary won't do anything without error or warning. Simulation modes will call the `create` method during setup, if no other logger is being provided.
+#
+# This means `rewardgym` also logs data in a BIDS compatible format in the background. By default it is saving to a dictionary in memory. But it is also possible to provide a logger instance, with a filename. In this case each event is written to the specified `.tsv` file.
+
+# %%
+# Logged data can be accessed like this:
+import pandas as pd
+
+pd.DataFrame(bandit_env.context.logger.get_data_file())
+
+# %% [markdown]
+# **Note:** For legacy reasons `rewardgym` still uses "event_type" for what in BIDS should be "trial_type". Whereas "trial_type" in general will encode conditions of the current trial.
+#
+# Additionally, the "trial" column won't be automatically updated.
+
+# %% [markdown]
+# ## Collecting data
+#
+# If you want to try out the experiment, set `if False` to `if True`. The loop below also showcases, how stimulus classes can be access directly from the environment context and how flip and draw commands are being used to display those. Here for example to wait for a response to start and to provide feedback if the response was too slow.
+#
+# You can press `q` to quit the experiment.
+#
+# Switching backends from pygame (e.g. for some piloting) to PsychoPy is pretty much trivial, as none of the backends are directly used.
+
+# %%
+from rewardgym.logging import ExperimentLogger, TimeClock
+
+if False:
+    n_episodes = 4  # The number of trials
+    # Because it is not a simulation backend, we need to create the logger. To make sure the logger and the environment context use the same clock,
+    # we will also need to define the clock here.
+    clock = TimeClock()
+    logger = ExperimentLogger(
+        file_name=None, participant_id="test", task="bandit", run=1, clock=clock
+    )
+    logger.create()  # don't forget
+
+    bandit_env = RenderEnv(
+        environment_graph=bandit_graph,
+        reward_locations=bandit_rewards,
+        name="bandit",
+        n_actions=2,
+        render_backend="pygame",
+        info_dict=bandit_render,
+    )
+
+    bandit_env.setup(
+        logger=logger, force_setup=True, clock=clock
+    )  # You might now see the pygame window pop up in your task-bar.
+    # If necessary clean up:
+    bandit_env.tracker.reset()
+
+    # We can also use the contexts to add a bit more human interaction - e.g. by directly having access to the stimulus classes:
+    are_you_ready = bandit_env.context.stimuli["text"](
+        win=bandit_env.context.win,
+        text="Are you ready? Press a key!",
+        height=60,
+        pos=(0, 100),
+    )
+    too_slow = bandit_env.context.stimuli["text"](
+        win=bandit_env.context.win,
+        text="Too slow!",
+        name="slow",
+        height=60,
+        pos=(0, 100),
+    )
+
+    are_you_ready.draw()
+    bandit_env.context.window.flip()
+    pressed = []
+    while not pressed:
+        pressed = bandit_env.context.input_handler.get_keys()
+
+    bandit_env.context.clock.reset()
+
+    for e in range(n_episodes):
+        done = False
+        obs = bandit_env.reset()  # At the start of each episode or trial, the environment is reset (location=0) and the observation is
+        # being returned.
+        while not done:
+            action, rt = bandit_env.get_pending_action()  # Consume the action.
+            obs_next, reward, terminated, truncated, info = bandit_env.step(action)
+
+            done = (
+                terminated or truncated or action is None
+            )  # Check if the trial has ended.
+
+            if action is None:
+                too_slow.draw()
+                bandit_env.context.window.flip()
+                bandit_env.context.render.wait(
+                    bandit_env.context, time=1.0, poll_keys=False
+                )
+
+    bandit_env.close()
+
+    pd.DataFrame(bandit_env.context.logger.get_data_file()).head(5)
+
+# %% [markdown]
+# ## Refining the experiment: Classical conditioning
+
+# %% [markdown]
+# This next section is about asserting fine-grained control over the task environment. Something that is not often done in Reinforcement Learning experiment, but more important for psychological or cognitive neuroscience research.
+#
+# We start with the graph and reward structure of the previous section:
+
+# %%
+cc_graph = {0: {0: ([1, 2], 0.5)}, 1: [], 2: []}
+
+cc_rewards = {
+    1: BaseReward([1, 0], p=[0.75, 0.25], random_state=2026),
+    2: BaseReward([0], p=[1.0], random_state=2026),
+}
+
+
+# %% [markdown]
+# And then add a stimulus information, using predefine stimuli from `rewardgym`.
+
+# %%
+from rewardgym.render.stimuli import mid_stimuli  # getting the Robot images
+from rewardgym.render.stimulus_definitions import (
+    ImageDefinition,
+)  # We already have access to TextDefinitions
+from rewardgym.render.routines import (
+    AutoAction,
+    FeedBackRoutine,
+)  # The presentation routine is also already loaded.
+
+# First we set up the individual elements, they could also be defined in the routines directly.
+fixation = TextDefinition(
+    text="+",
+    name="isi",
+    height=90,
+    autoDraw=True,  # Using autodraw here, because we want the fixation cross on the screen at all times.
+)
+
+stimulus1 = ImageDefinition(
+    image=mid_stimuli(amount="", shape="circle", other_color="blue"),
+    name="stim1",
+    pos=(0, 0),
+)
+
+stimulus2 = ImageDefinition(
+    image=mid_stimuli(amount="", shape="diamond", other_color="orange"),
+    name="stim2",
+    pos=(0, 0),
+)
+
+reward = TextDefinition(text=": )", name="win", height=100, ori=90, pos=(0, 125))
+noreward = TextDefinition(text=": |", name="lose", height=100, ori=90, pos=(0, 125))
+
+response_collection = AutoAction(name="response", rl_label="action", key_dict={0: 0})
+
+feedback = FeedBackRoutine(
+    show_bar=False,
+    feedback_stim={
+        "win": reward,
+        "zero": noreward,
+    },  # Stimuli can be assigned to specific reward outcomes.
+    rl_label="reward",
+    show_feedbackstim=True,
+    name="reward",
+    duration=1.0,
+    reward_text_template="",  # To not overload on switches: simply set the reward_text_templat to "" empty, to supress rendering.
+    show_total_reward=False,
+)
+
+# Now we can put it all into a dictionary of dictionary. What we are doing here is to augment each state of the original graph, with "render" information.
+cc_render = {
+    0: {
+        "render": [
+            PresentationRoutine(
+                stimulus_definitions=[fixation], name="fixation", duration=0.5
+            ),
+            response_collection,
+        ]
+    },
+    1: {
+        "render": [
+            PresentationRoutine(
+                stimulus_definitions=[stimulus1],
+                name="stim",
+                rl_label="obs",
+                duration=1.0,
+            ),
+            PresentationRoutine(
+                stimulus_definitions=[fixation], name="delay", duration=1.0
+            ),
+            feedback,
+        ]
+    },
+    2: {
+        "render": [
+            PresentationRoutine(
+                stimulus_definitions=[stimulus2],
+                name="stim",
+                rl_label="obs",
+                duration=1.0,
+            ),
+            PresentationRoutine(
+                stimulus_definitions=[fixation], name="delay", duration=1.0
+            ),
+            feedback,
+        ]
+    },
+}
+
+
+# %%
+from rewardgym.environments import RenderEnv
+
+cc_env = RenderEnv(
+    environment_graph=cc_graph,
+    reward_locations=cc_rewards,
+    name="conditioning",
+    n_actions=1,
+    render_backend="pygame-headless",
+    info_dict=cc_render,
+)
+
+cc_env.setup(
+    force_setup=True
+)  # You might now see the pygame window pop up in your task-bar.
+# Im necessary clean up:
+cc_env.tracker.reset()
+cc_env.context.clock.reset()
+
+obs, info = cc_env.reset()
+
+# We are using an AutoAction element - actions are automatically collected.
+
+obs_next, reward, terminated, truncated, info = cc_env.step(
+    cc_env.action
+)  # action is stored in the environment
+# You will need to execute the setup cell above to run again
+cc_env.close()
+
+# %%
+n_events = sum([len(i.events) for i in cc_env.tracker.steps])
+fig, axes = plt.subplots(1, n_events, figsize=(15, 5))
+axes = axes.flatten()
+
+c = 0
+for st in cc_env.tracker.steps:
+    for ev in st.events:
+        if ev.frame is not None:
+            axes[c].imshow(ev.frame)
+            axes[c].set(
+                title=f"Duration: {ev.duration}, Name: {ev.name}",
+            )
+            axes[c].axis("off")
+            c += 1
+
+if c < len(axes):
+    for i in range(c, len(axes)):
+        axes[i].axis("off")
+
+plt.tight_layout()
+
+# %% [markdown]
+# The classical conditioning setting is a bit 'boring' because we are not collecting responses but only do a presentation on the screen.
+#
+# But we likely want to have more control over it. Especially, if we have human participants who cannot play the game for days on end to really perceive what a probability of 0.8 feels like.
+#
+# To help with this we can introduce conditions in the `reset` step.
+#
+# Conditions are dictionaries, that tell the environment what should happen in this episode.
+#
+# To unpack the `'CS+_1'` example `{0: {0 : 1}, "reward": 1}` from below:
+# If the agent is in location `0`, action `0` (here it is the auto action), will lead to node `1` for certain. The `reward` in that episode is `1`. This means, that we have removed all uncertainty from the environment. It also means that one can use condition dictionaries to overwrite the entire experiment. For example `{0: {0: 2}, "reward": 20000}` is possible, even though location `2` usually has a reward of `0` with probability `1.0`.
+#
+# Next to the condition dict, it might also make sense to change the durations of specific stimuli.
+
+# %%
+condition_dict = {
+    "CS+_1": {0: {0: 1}, "reward": 1},
+    "CS+_0": {0: {0: 1}, "reward": 0},
+    "CS-": {0: {0: 2}, "reward": 0},
+}
+
+# no randomization (for demonstration purposes):
+conditions = ["CS+_1", "CS+_1", "CS+_1", "CS+_0", "CS-"]
+delay_durations = [0.5, 1.0, 0.25, 0.75, 1.0]
+
+cc_env = RenderEnv(
+    environment_graph=cc_graph,
+    reward_locations=cc_rewards,
+    name="conditioning",
+    n_actions=1,
+    render_backend="pygame-headless",
+    info_dict=cc_render,
+)
+
+cc_env.setup()
+
+for trial, condition_label in enumerate(conditions):
+    cc_env.context.logger.set_trial_time()
+    cc_env.context.logger.update_trial_info(
+        trial_type=condition_label, trial=trial
+    )  # Convenience function to set logging STATES.
+
+    # We here set the duration of the "delay" routine:
+    cc_env.info_dict[1]["render"][1].duration = delay_durations[trial]
+    cc_env.info_dict[2]["render"][1].duration = delay_durations[trial]
+
+    done = False
+    obs = cc_env.reset(
+        condition=condition_dict[condition_label]
+    )  # At the start of each episode or trial, the environment is reset (location=0) and the observation is
+    # being returned.
+    while not done:
+        obs_next, reward, terminated, truncated, info = cc_env.step(cc_env.action)
+        done = (
+            terminated or truncated or cc_env.action is None
+        )  # Check if the trial has ended.
+
+cc_env.close()
+
+# %%
+cc_data = pd.DataFrame(cc_env.context.logger.get_data_file())
+cc_data.query("event_type == 'reward'")[
+    ["trial_type", "onset", "current_location", "reward", "trial"]
+]
+
+# %%
+cc_data = pd.DataFrame(cc_env.context.logger.get_data_file())
+cc_data.query("event_type == 'delay'")[["trial_type", "onset", "duration", "trial"]]
+
+# %% [markdown]
+# These two examples show that there is full control over the environment.
