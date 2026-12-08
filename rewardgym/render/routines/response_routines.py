@@ -151,7 +151,7 @@ class ActionRoutine(BaseRoutine):
             self, context, response_window_onset=response_window_onset
         )
         # It's awkward but hasn't been needed otherwise:
-        tracker_rt = self.duration - response[1]
+        tracker_rt = None if response[1] is None else self.duration - response[1]
         context.tracker.add_event(
             frame=flip_value.frame,
             duration=self.duration,
