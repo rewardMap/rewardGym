@@ -150,7 +150,7 @@ class BaseEnv(Env):
         return node_info_dict
 
     def reset(
-        self, agent_location: int = 0, condition: int | None = None
+        self, agent_location: int = 0, condition: dict | None = None
     ) -> tuple[int | np.array, dict]:
         """
         Resetting the environment, moving everything to start.

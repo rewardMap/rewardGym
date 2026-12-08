@@ -20,7 +20,7 @@ def play_task(
         from psychopy.core import Clock
 
     elif backend == "pygame":
-        from psylog.interfaces import SystemClock as Clock
+        from ..logging import TimeClock as Clock
     else:
         from ..stubs import Clock
 
