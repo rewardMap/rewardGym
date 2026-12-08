@@ -204,7 +204,7 @@ class FeedBackRoutine(DynamicRoutine):
         reward_bar_labels: tuple[str, str] | list[TextDefinition] | None = None,
         show_feedbackstim: bool = True,
         feedback_stim: FeedbackStimuli | None = None,
-        position: tuple[int, int] = (0, 125),
+        reward_text_position: tuple[int, int] = (0, 125),
         name: str | None = None,
         bar_total: float | None = None,
         rl_label: str | None = None,
@@ -236,9 +236,13 @@ class FeedBackRoutine(DynamicRoutine):
 
         if reward_text_template is None:
             self.reward_text_template = "{reward}"
+        else:
+            self.reward_text_template = reward_text_template
 
         if total_reward_text_template is None:
             self.total_reward_text_template = "Total: {reward}"
+        else:
+            self.total_reward_text_template = total_reward_text_template
 
         self.component_names = {
             "reward": None,
@@ -272,7 +276,7 @@ class FeedBackRoutine(DynamicRoutine):
             reward_text = TextDefinition(
                 name="reward",
                 text="",
-                pos=(0, 125),
+                pos=reward_text_position,
                 color="white",
                 height=50,
                 font="arial",
