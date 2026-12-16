@@ -874,4 +874,84 @@ cc_data = pd.DataFrame(cc_env.context.logger.get_data_file())
 cc_data.query("event_type == 'delay'")[["trial_type", "onset", "duration", "trial"]]
 
 # %% [markdown]
-# These two examples show that there is full control over the environment.
+# These two examples show that it is straightforward to assert full control over the environment.
+
+# %% [markdown]
+# # Action Spaces
+#
+# Unfortunately, rewardGym needs to deal with multiple action spaces that can be present at any one time. This is primarily due to the mapping of behvioral responses to indices and the possibility of reduced action spaces.
+#
+# The `rewardgym.environments.env_parts.ActionLayout` class has the definition its documentation, but I will try to lay it out in cleaner words here.
+#
+# **The vanilla case:** How do actions work in general? `rewardgym` defines an action as the index to list of possible transitions in the graph. If we take the bandit example again:
+#
+# ```python
+# bandit_graph = {
+#     0: [1, 2],
+#     1: [],
+#     2: [],
+# }
+# ```
+# An action of `0` would mean transition to location `1` and an action of `1` would mean transition to location `2`. Internally the graph is being unpacked to make the action - transition mapping explict:
+#
+# ```python
+# bandit_graph = {0: {0: 1,
+#                     1: 2},
+#                 1: [],
+#                 2: []}
+# ```
+#
+# This is what we call the `graph-action`, i.e. the coded transition inside of the graph. Usually in an experiment, a routine would have a `key_dict`, that then maps key(s) to `action`s, e.g.: `{"left": 0, "right": 1}`.
+#
+# **Special cases**: In most cases the `action` and the `graph-action` are the same. However, when setting `reduced_actions` in the Environment creation, the graph will be restructured using conditions or at each trial. This is the case in the `risksensitive` task, where there are 5 transitions, but usually only two (or when providing conditions, one) stimuli (`reduced_actions=2`) on the screen.
+#
+# ```python
+# rst_graph = {0: [1, 2, 3, 4, 5],
+#              1: [],
+#              2: [],
+#              3: [],
+#              4: [],
+#              5: [],
+#             }
+# ```
+#
+# This means, at each trial the graph is reduced to a random sample of transitions (e.g.):
+#
+# ```python
+# rst_graph = {0: [3, 1],
+#              1: [],
+#              2: [],
+#              3: [],
+#              4: [],
+#              5: [],
+#             }
+# ```
+# and we still have a `{"left": 0, "right": 1}` dictionary. There is a tripple mapping now: `left` -> `0` -> `4`. The `action` (`0`) of the `key` (left) is still to indicate the position in the reduced graph. And `graph-action` is still indicating the actual transition. While this is important to keep in mind for programming experiments, but internally `rewardgym.environments.env_parts.ActionLayout` takes care of all mappings and I recommend using it. E.g. `layout.graph_to_key[4]` will take you to `left` directly. The reduced action space is returned when using `env.step` or `env.reset` in the `info` dictionary, which also returns the `ActionLayout`. All agents implemented in `rewardgym` take `available_actions` for action selection, which is used to set the probability of not available Q-values to 0, so that they are not considered in the softmax. The agents, however, return the `graph-action`, which is also expected by `env.step`.
+#
+
+# %% [markdown]
+#     This class contains and creates the different level mappings in the
+#     toolbox.
+#     The first mapping is from available actions to exposed actions.
+#     To recap the graph:
+#     A non terminal node is associated with a list of follow nodes, which
+#     are indexed by their list position.
+#     E.g. 0: [1, 2], indicates that action 0 goes to state 1  and action
+#     1 goes to state 2.
+#     In most cases, the graph-action maps directly to the agents actions.
+#     E.g. agent issues 0 -> 0 in the graph space.
+#     There are environments, where the action space is reduced:
+#     E.g. 0: [1, 2, 3, 4], but only two actions are available (for example
+#     only two choices). So a mapping might be 0 -> 3, 1 -> 1 (if [3, 1] are available).
+#
+#     self.graph_to_action does the mapping 3 -> 0 and self.action_to_graph the
+#     mapping 0 -> 3.
+#
+#     Adding a key-dictionary introduces the mapping of the agent, as index in the available
+#     action list: {left: 0, right: 1}.
+#
+#     self.graph_to_key, takes one from 3 -> [left], self.key_to_graph from left -> 3.
+#     self.action_to_key takes one from 0 -> [left] and self.key_to_action is only a more
+#     verbose mapping of left -> 0 and right -> 1.
+#     Pay attention to the lists.
+#

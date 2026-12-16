@@ -47,7 +47,7 @@ class SimulationDisplay(DisplayProtocol):
         return wait(**kwargs)
 
 
-@dataclass(order=True)
+@dataclass(order=True, kw_only=True)
 class ScheduledResponse:
     scheduled_time: float
     key: str
@@ -72,7 +72,9 @@ class SimulationInput(BaseInputHandler):
 
     def add_response(self, key, response_time):
         self.response_log.append(
-            ScheduledResponse(response_time + self.clock.getTime(), key)
+            ScheduledResponse(
+                scheduled_time=response_time + self.clock.getTime(), key=key
+            )
         )
         self.response_log.sort()
 

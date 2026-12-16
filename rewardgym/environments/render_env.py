@@ -7,6 +7,7 @@ import numpy as np
 
 from ..protocols import ClockProtocol, InputProtocol, LoggerProtocol
 from ..render import EnvironmentContext, StepContext
+from ..render.routines import BaseRoutine
 from .base_env import BaseEnv
 from .env_parts import ResponsePending
 
@@ -201,20 +202,62 @@ class RenderEnv(BaseEnv):
     def reset(
         self,
         agent_location: int = 0,
-        condition: int | None = None,
+        condition: dict | None = None,
     ) -> tuple[int | np.array, dict]:
+        """
+        Resets the environment to the start location (default 0) or any
+        other position provided. A condition dictionary can be provided.
+
+        Resets self.action and self.remainder.
+
+        Parameters
+        ----------
+        agent_location : int, optional
+            The starting location for the agent, by default 0
+        condition : dict | None, optional
+            The dictionary encoding the condition of the current trial, by default None
+
+        Returns
+        -------
+        tuple[int | np.array, dict]
+            Returns the next observation and info about the next step.
+        """
         self.action = None
         self.remainder = 0
 
         observation, info = super().reset(agent_location, condition)
         return observation, info
 
-    def simulate_response(self, action, rt):
+    def simulate_response(self, action: int, rt: float) -> bool:
+        """
+        Helper function to simulate responses using the context's input-handler.
+        It takes an action in graph-space (e.g. what the agent would be returning)
+        and submits the `physical` key that one would need to press to the
+        input-handler (if the input-handler has a 'add_response' method).
+
+        Parameters
+        ----------
+        action : int
+            The action that should be injected and converted to a key.
+        rt : float
+            The reaction time for the action.
+
+        Returns
+        -------
+        bool
+            Return True if response was successfully added to handler. False
+            otherwise. Raises error, if action or rt are None.
+        """
         if not hasattr(self.context.input_handler, "add_response"):
             return False
 
         if self.pending is None:
             return False
+
+        if action is None or rt is None:
+            raise ValueError(
+                "Simulated responses require both a not None 'action' and 'rt' input!"
+            )
 
         routine = self.pending_routine
 
@@ -227,9 +270,20 @@ class RenderEnv(BaseEnv):
             key = layout.graph_to_key[action][0]
             self.context.input_handler.add_response(key, rt)
             return True
+        else:
+            return False
 
     @property
-    def pending_routine(self):
+    def pending_routine(self) -> None | BaseRoutine:
+        """
+        Helper property: Returns a pending routine for display or action
+        injection. If there is no routine, returns None.
+
+        Returns
+        -------
+        _type_
+            _description_
+        """
         if self.pending is None:
             return None
 
