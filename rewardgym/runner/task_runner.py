@@ -4,16 +4,34 @@ import warnings
 
 import numpy as np
 
+from ..render.backends import setup_stimulus
+from ..render.stimulus_definitions import StimulusDefinition, TextDefinition
 from ..tasks import get_configs
 from .plugins import (
     apply_plugins,
     break_point,
     draw_response_reminder,
-    simple_rt_simulation,
 )
+from ..environments import RenderEnv
+from ..utils import check_random_state
+from ..protocols import LoggerProtocol, WindowProtocol, AgentProtocol
+from ..validation import UnknownTaskError
 
 
-def update_trials(settings, env, episode):
+def simple_rt_simulation(agent: AgentProtocol, env: RenderEnv, obs: int, info: dict):
+    key = agent.get_action(obs, info["action-layout"].avail_actions)
+    probs = agent.get_probs(obs, info["action-layout"].avail_actions)
+    probs = probs[key]
+
+    if env.name in ["gonogo", "robotfactory"]:
+        rt_extra = key * 2.0
+    else:
+        rt_extra = 0
+
+    return key, (1 - probs) / 2 + rt_extra
+
+
+def update_trials(settings: dict, env: RenderEnv, episode: int):
     # Update timings
     if settings["update"] is not None and len(settings["update"]) > 0:
         for k in settings["update"]:
@@ -25,44 +43,70 @@ def update_trials(settings, env, episode):
 
 
 def run_task(
-    env,
-    logger,
-    win=None,
-    settings=None,
-    random_state=111,
-    agent=None,
-    n_episodes=None,
+    env: RenderEnv,
+    logger: LoggerProtocol | None = None,
+    win: WindowProtocol | None = None,
+    settings: None | dict = None,
+    random_state: int | np.random.Generator | None = 111,
+    agent=AgentProtocol | None,
+    n_episodes: int | None = None,
+    break_countdown_limit: int = 30,
+    break_setting: StimulusDefinition | None = None,
+    reminder_setting: StimulusDefinition | None = None,
+    strict_execution: bool = False,
 ):
+    if random_state is None:
+        random_state = env.random_state
+    else:
+        random_state = check_random_state(random_state)
+
     if settings is None:
-        settings = get_configs(env.name)(random_state)
+        try:
+            settings = get_configs(env.name)(random_state)
+        except UnknownTaskError:
+            settings = {}
+
+        if strict_execution:
+            warnings.warn(
+                "Executing in strict mode and settings are None. Some plugins are expected to fail!"
+            )
 
     if win is None:
         win = env.context.win
 
-    try:
-        plugins = env.info_dict["plugins"]
-    except KeyError:
-        warnings.warn("Plugins not in environment.")
+    if logger is None:
+        logger = env.context.logger
+
+    if break_setting is None:
+        break_setting = TextDefinition(
+            text="Have a break!", color=[1, 1, 1], pos=(0, 100), height=25, name="break"
+        )
+
+    if reminder_setting is None:
+        reminder_setting = TextDefinition(
+            text="Please respond faster!",
+            color=[1, 1, 1],
+            pos=(0, 100),
+            height=25,
+            name="reminder",
+        )
+
+    plugins = {}
+
+    if "plugins" in env.info_dict:
+        plugins.update(env.info_dict["plugins"])
+    else:
+        warnings.warn(
+            "No plugins were provided for the environment.",
+            category=UserWarning,
+            stacklevel=2,
+        )
 
     if n_episodes is None:
         n_episodes = settings["ntrials"]
 
-    break_countdown_limit = 30
-
-    response_reminder = env.context.stimuli["text"](
-        win=win,
-        text="Please respond faster!",
-        color=[1, 1, 1],
-        pos=(0, 100),
-        height=25,
-    )
-    break_text = env.context.stimuli["text"](
-        win=win,
-        text="Have a break.",
-        color=[1, 1, 1],
-        pos=(0, 100),
-        height=25,
-    )
+    response_reminder = setup_stimulus(win, env.context.stimuli, reminder_setting)
+    break_text = setup_stimulus(win, env.context.stimuli, break_setting)
 
     actions = []
     print(env.name)
@@ -82,6 +126,7 @@ def run_task(
             settings=settings,
             episode=episode,
             actions=actions,
+            strict_validation=strict_execution,
         )
 
         update_trials(settings, env, episode)
@@ -106,7 +151,7 @@ def run_task(
                         )
                     else:
                         action, rt = simple_rt_simulation(agent, env, obs, info)
-                else:
+                elif env.is_simulation:
                     action = np.random.choice(
                         env.pending.step.info["action-layout"].avail_actions
                     )
@@ -128,6 +173,7 @@ def run_task(
                 settings=settings,
                 episode=episode,
                 actions=actions,
+                strict_validation=strict_execution,
             )
 
             next_obs, reward, terminated, truncated, info = env.step(env.action)
@@ -153,6 +199,7 @@ def run_task(
             settings=settings,
             episode=episode,
             actions=actions,
+            strict_validation=strict_execution,
         )
 
         logger.log_event(
