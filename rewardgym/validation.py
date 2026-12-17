@@ -1,4 +1,5 @@
 from difflib import get_close_matches
+from .protocols import PluginProtocol
 
 
 class UnknownTaskError(ValueError):
@@ -14,6 +15,10 @@ class UnknownStimulusError(ValueError):
 
 
 class ClockMismatchError(ValueError):
+    pass
+
+
+class RequiredSettingError(ValueError):
     pass
 
 
@@ -69,3 +74,32 @@ def check_availability(input_arg, kind, fail=True):
         )
 
     return False
+
+
+def validate_plugin_settings(
+    plugin: PluginProtocol, settings: dict | None, strict: bool = False
+):
+    required_settings = plugin.required_settings
+
+    if required_settings is None:
+        return True
+
+    elif settings is None:
+        if strict:
+            raise RequiredSettingError(
+                f"Settings are 'None', but Plugin {type(plugin).__name__} requires {required_settings}."
+            )
+
+        return False
+    else:
+        missing = [key for key in required_settings if key not in settings]
+
+        if missing:
+            if strict:
+                raise RequiredSettingError(
+                    f"Plugin {type(plugin).__name__} is missing {missing} from settings."
+                )
+            else:
+                return False
+        else:
+            return True

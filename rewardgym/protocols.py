@@ -1,4 +1,4 @@
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable, ClassVar
 
 
 @runtime_checkable
@@ -81,3 +81,21 @@ class WindowProtocol(Protocol):
     def callOnFlip(self, **kwargs) -> Any: ...
 
     def close(self): ...
+
+
+@runtime_checkable
+class AgentProtocol(Protocol):
+    def update(self, *args, **kwargs) -> Any: ...
+
+    def get_rt_action(self, *args, **kwargs) -> Any: ...
+
+    def get_action(self, *args, **kwargs) -> Any: ...
+
+    def get_probs(self, *args, **kwargs) -> Any: ...
+
+
+@runtime_checkable
+class PluginProtocol(Protocol):
+    required_settings: ClassVar[list[str] | None] = None
+
+    def modify(self, *args, **kwargs) -> Any: ...
