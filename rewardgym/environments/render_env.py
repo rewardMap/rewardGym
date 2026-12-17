@@ -21,11 +21,11 @@ class RenderEnv(BaseEnv):
         info_dict: dict | None = None,
         random_state: int | np.random.Generator = 1000,
         name: str | None = None,
-        n_actions=None,
-        reduced_actions=None,
+        n_actions: int | None = None,
+        reduced_actions: int | None = None,
     ):
         """
-        Environment to render tasks to the screen using pygame.
+        The core environment used for modeling and in part for displays.
 
         Parameters
         ----------
@@ -34,21 +34,26 @@ class RenderEnv(BaseEnv):
         reward_locations : dict
             Which location in the graph are associated with a reward.
         render_backend : str, optional
-            If using rendering or not, by default None
+            Not implemented in BaseEnv, but used for RenderEnv, keep as None.
         info_dict : dict, optional
-            Additional information, that should be associated with a node, by default defaultdict(int)
-        window_size : int, optional
-            Size of the window in pixel, by default 255
-        seed : Union[int, np.random.Generator], optional
-            The random seed associated with the environment, creates a generator, by default 1000
-        window : Surface, optional
-            The window / pygame surface class on which stimuli are drawn, by default None
-        clock : Clock, optional
-            The pygame clock for time keeping, by default None
+            Additional information, that should be associated with a node, by default defaultdict(int). Render frame
+            will render information in the info_dict, which is associated with a node and a dictionary with the
+            key "render". E.g. 0: {"render": [PresentationRoutine(), ...]}.
+        random_state : Union[int, np.random.Generator], optional
+            The random_state associated with the environment, creates a generator, by default 1000
+        name: str, optional
+            Name of the environment
+        n_actions: int, optional
+            The number of actions available to the agent.
+        reduced_actions: int, optional
+            If he action spaces are smaller than the number of actions in the graph / state.
+            It's mostly a tool to simplify modeling, e.g. in the risk-sensitive task there are 5 potential options,
+            but only two are on the screen at one time.
         """
 
         if info_dict is None:
             info_dict = defaultdict(int)
+
         super().__init__(
             environment_graph=environment_graph,
             reward_locations=reward_locations,
@@ -76,12 +81,34 @@ class RenderEnv(BaseEnv):
         clock: ClockProtocol | None = None,
         force_setup: bool = False,
     ):
+        """
+        Setup the environment for rendering. Sets up the necessary contexts
+        including loggers, clocks, windows, rendering, and response
+        collection classes. If arguments are not provided, default settings
+        are being used.
+        If the environment is already setup, nothing will happen, except a new
+        setup is being forced.
+
+        Parameters
+        ----------
+        window : _type_, optional
+            Window class, usually the object stimuli will be presented on. Needs
+            rewardgym specific objects or a window object from psychopy, by default None
+        logger : LoggerProtocol | None, optional
+            The logger which should be used with the experiment, by default None
+        input_handler : InputProtocol | None, optional
+            An input_handler, by default None
+        clock : ClockProtocol | None, optional
+            A clock, needs to have reset and getTime methods, by default None
+        force_setup : bool, optional
+            Repeat the setup for an excisting RenderEnv object, recreating
+            all context classes, by default False
+        """
         if self.is_setup and not force_setup:
             warnings.warn(
                 "Environment is already setup. Doing nothing. If you want to "
                 "force a recreation of contexts and stimulis use 'force_setup=True'."
             )
-
             return
 
         self.context = EnvironmentContext(
@@ -103,8 +130,10 @@ class RenderEnv(BaseEnv):
 
     def _render_frame(self, info: dict) -> None:
         """
-        Renders a "frame", which here means, all the stimuli that are included
-        in the info_dict list associated with a given node.
+        Renders a "frame", which here means, the stimuli that are included
+        in the info_dict list associated with a given node or until a "requires_response"
+        routine should be displayed. If a "requires_response" routine is found, the
+        loop is interrupted and the routine is stored in self.pending.
 
         Parameters
         ----------
@@ -171,11 +200,33 @@ class RenderEnv(BaseEnv):
         return self.action, self.remainder
 
     @staticmethod
-    def _check_output(out, info):
-        if out is None:
+    def _check_output(
+        response_out: tuple[int, float] | None, info: dict
+    ) -> tuple[int | None, float]:
+        """
+        Checks the output of response routines and converts if necessary.
+        Assumes a response_out tuple, which contains an integer action (in action
+        not in graph-action space) and transforms it to the relevant graph-action.
+        And keeps track of the remainder of the routine. The remainder is the
+        time between the response the assumed duration of the response window.
+
+        Parameters
+        ----------
+        response_out : tuple[int, float] | None
+            A response routine's output. Tuple of action, remainder time.
+        info : dict
+           Environment info dict,
+
+        Returns
+        -------
+        tuple[int | None, float]
+            Action converted to graph action and the remainder.
+
+        """
+        if response_out is None:
             return None, 0
 
-        action, remainder = out
+        action, remainder = response_out
 
         add_remainder = 0 if remainder is None else remainder
 
@@ -191,7 +242,8 @@ class RenderEnv(BaseEnv):
 
     def close(self) -> None:
         """
-        Closes the pygame display and quits pygame.
+        Calls context.window and context.logger close methods, quitting the
+        experiment.
         """
         if self.context.window is not None:
             self.context.window.close()
