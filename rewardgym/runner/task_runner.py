@@ -16,6 +16,51 @@ from ..environments import RenderEnv
 from ..utils import check_random_state
 from ..protocols import LoggerProtocol, WindowProtocol, AgentProtocol
 from ..validation import UnknownTaskError
+from dataclasses import dataclass
+
+
+@dataclass(kw_only=True)
+class RunnerContext:
+    add_remainder: bool = False
+    episode: int = 0
+    settings: dict | None = None
+    n_episodes: int = 0
+
+    def __post_init__(self):
+        if self.settings is None:
+            self.settings = {}
+
+        self.conditions = self.settings.get("condition", None)
+        self.condition_dict = self.settings.get("condition_dict", None)
+
+    def validate_conditions(self):
+        if (self.conditions is not None) and len(self.conditions) < self.n_episodes:
+            raise ValueError("Less conditions than maximum number of episodes!")
+
+    @property
+    def current_condition_name(self):
+        if self.conditions is None:
+            return None
+        else:
+            return self.conditions[self.episode]
+
+    @property
+    def current_condition(self):
+        if self.condition_dict is None:
+            return None
+        else:
+            return self.condition_dict[self.current_condition_name]
+
+    def validate_counter(self):
+        if self.episode > self.n_episodes:
+            raise ValueError(
+                f"Episode {self.episode} exceeds the maximum number of {self.n_episodes}"
+            )
+
+    def __setattr__(self, name, value):
+        if name == "episode":
+            self.validate_counter()
+        super().__setattr__(name, value)
 
 
 def simple_rt_simulation(agent: AgentProtocol, env: RenderEnv, obs: int, info: dict):
