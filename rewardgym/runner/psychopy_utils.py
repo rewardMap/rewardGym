@@ -13,41 +13,6 @@ import os
 from .file_utils import make_bids_name
 
 
-def check_plugin_entry(plugins: dict, entry_point: str):
-    if plugins is None:
-        return []
-
-    if entry_point in plugins.keys():
-        return plugins[entry_point]
-    else:
-        return []
-
-
-def apply_plugins(
-    *,
-    plugins: dict,
-    entry_point: str,
-    env,
-    settings,
-    episode,
-    actions,
-    **kwargs,
-):
-    plugin_list = check_plugin_entry(plugins=plugins, entry_point=entry_point)
-
-    for pl in plugin_list:
-        pl.modify(
-            env=env,
-            logger=env.context.logger,
-            win=env.context.win,
-            settings=settings,
-            episode=episode,
-            actions=actions,
-            context=env.context,
-            input_handler=env.context.input_handler,
-        )
-
-
 def overwrite_warning(filename):
     if os.path.isfile(filename):
         warning_dialog = Dlg(title=f"File Already Exists: {filename}")
