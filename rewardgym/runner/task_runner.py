@@ -4,63 +4,18 @@ import warnings
 
 import numpy as np
 
+from ..environments import RenderEnv
+from ..protocols import AgentProtocol, LoggerProtocol, WindowProtocol
 from ..render.backends import setup_stimulus
 from ..render.stimulus_definitions import StimulusDefinition, TextDefinition
 from ..tasks import get_configs
+from ..validation import check_availability
 from .plugins import (
     apply_plugins,
     break_point,
     draw_response_reminder,
 )
-from ..environments import RenderEnv
-from ..utils import check_random_state
-from ..protocols import LoggerProtocol, WindowProtocol, AgentProtocol
-from ..validation import UnknownTaskError
-from dataclasses import dataclass
-
-
-@dataclass(kw_only=True)
-class RunnerContext:
-    add_remainder: bool = False
-    episode: int = 0
-    settings: dict | None = None
-    n_episodes: int = 0
-
-    def __post_init__(self):
-        if self.settings is None:
-            self.settings = {}
-
-        self.conditions = self.settings.get("condition", None)
-        self.condition_dict = self.settings.get("condition_dict", None)
-
-    def validate_conditions(self):
-        if (self.conditions is not None) and len(self.conditions) < self.n_episodes:
-            raise ValueError("Less conditions than maximum number of episodes!")
-
-    @property
-    def current_condition_name(self):
-        if self.conditions is None:
-            return None
-        else:
-            return self.conditions[self.episode]
-
-    @property
-    def current_condition(self):
-        if self.condition_dict is None:
-            return None
-        else:
-            return self.condition_dict[self.current_condition_name]
-
-    def validate_counter(self):
-        if self.episode > self.n_episodes:
-            raise ValueError(
-                f"Episode {self.episode} exceeds the maximum number of {self.n_episodes}"
-            )
-
-    def __setattr__(self, name, value):
-        if name == "episode":
-            self.validate_counter()
-        super().__setattr__(name, value)
+from .runner_functions import RunnerContext, update_trials
 
 
 def simple_rt_simulation(agent: AgentProtocol, env: RenderEnv, obs: int, info: dict):
@@ -76,40 +31,23 @@ def simple_rt_simulation(agent: AgentProtocol, env: RenderEnv, obs: int, info: d
     return key, (1 - probs) / 2 + rt_extra
 
 
-def update_trials(settings: dict, env: RenderEnv, episode: int):
-    # Update timings
-    if settings["update"] is not None and len(settings["update"]) > 0:
-        for k in settings["update"]:
-            for jj in env.info_dict:
-                if "render" in env.info_dict[jj]:
-                    for ii in env.info_dict[jj]["render"]:
-                        if ii.name == k:
-                            ii.duration = settings[k][episode]
-
-
 def run_task(
     env: RenderEnv,
     logger: LoggerProtocol | None = None,
     win: WindowProtocol | None = None,
     settings: None | dict = None,
-    random_state: int | np.random.Generator | None = 111,
-    agent=AgentProtocol | None,
+    stimulus_state: int | None = 111,
+    agent: AgentProtocol | None = None,
     n_episodes: int | None = None,
     break_countdown_limit: int = 30,
     break_setting: StimulusDefinition | None = None,
     reminder_setting: StimulusDefinition | None = None,
     strict_execution: bool = False,
 ):
-    if random_state is None:
-        random_state = env.random_state
+    if settings is None and check_availability(env.name, "task", fail=False):
+        settings = get_configs(env.name)(stimulus_state)
     else:
-        random_state = check_random_state(random_state)
-
-    if settings is None:
-        try:
-            settings = get_configs(env.name)(random_state)
-        except UnknownTaskError:
-            settings = {}
+        settings = {}
 
         if strict_execution:
             warnings.warn(
@@ -148,18 +86,18 @@ def run_task(
         )
 
     if n_episodes is None:
-        n_episodes = settings["ntrials"]
+        n_episodes = settings.get("ntrials", 0)
+
+    run_context = RunnerContext(settings=settings, n_episodes=n_episodes)
 
     response_reminder = setup_stimulus(win, env.context.stimuli, reminder_setting)
     break_text = setup_stimulus(win, env.context.stimuli, break_setting)
 
-    actions = []
-    print(env.name)
-    for episode in range(n_episodes):
+    for episode in range(run_context.n_episodes):
         done = False
 
         logger.update_trial_info(
-            trial=episode,
+            trial=run_context.episode,
             start_position=0,
             misc="n/a",
         )
@@ -168,25 +106,21 @@ def run_task(
             plugins=plugins,
             entry_point="pre-trial",
             env=env,
-            settings=settings,
-            episode=episode,
-            actions=actions,
+            run_context=run_context,
             strict_validation=strict_execution,
         )
 
-        update_trials(settings, env, episode)
+        update_trials(run_context.settings, env, episode)
 
         logger.set_trial_time()
         logger.update_trial_info(
             trial_type=settings["condition"][episode],
         )
 
-        obs, info = env.reset(
-            0, condition=settings["condition_dict"][settings["condition"][episode]]
-        )
+        obs, info = env.reset(0, condition=run_context.current_condition)
 
         while not done:
-            if env.pending is not None:
+            if env.pending is not None and env.is_simulation:
                 if agent is not None:
                     if hasattr(agent, "get_rt_action") and callable(
                         agent.get_rt_action
@@ -196,7 +130,7 @@ def run_task(
                         )
                     else:
                         action, rt = simple_rt_simulation(agent, env, obs, info)
-                elif env.is_simulation:
+                else:
                     action = np.random.choice(
                         env.pending.step.info["action-layout"].avail_actions
                     )
@@ -215,14 +149,12 @@ def run_task(
                 plugins=plugins,
                 entry_point="post-action",
                 env=env,
-                settings=settings,
-                episode=episode,
-                actions=actions,
+                run_context=run_context,
                 strict_validation=strict_execution,
             )
 
             next_obs, reward, terminated, truncated, info = env.step(env.action)
-            actions.append(env.previous_action)
+            run_context.actions.append(env.previous_action)
             logger.current_location = env.agent_location
 
             done = terminated or truncated
@@ -241,9 +173,7 @@ def run_task(
             plugins=plugins,
             entry_point="post-trial",
             env=env,
-            settings=settings,
-            episode=episode,
-            actions=actions,
+            run_context=run_context,
             strict_validation=strict_execution,
         )
 

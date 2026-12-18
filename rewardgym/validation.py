@@ -103,3 +103,10 @@ def validate_plugin_settings(
                 return False
         else:
             return True
+
+
+def check_list_type(check_list: list):
+    if not check_list:
+        return None  # Handle empty list
+    first_type = type(check_list[0])
+    return first_type if all(type(item) is first_type for item in check_list) else None

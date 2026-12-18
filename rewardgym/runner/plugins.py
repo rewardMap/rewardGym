@@ -1,11 +1,11 @@
 from typing import ClassVar, Literal
 
 import numpy as np
-from environments import RenderEnv
+from ..environments import RenderEnv
 
 from ..protocols import PluginProtocol
 from ..validation import validate_plugin_settings
-from .task_runner import update_trials
+from .runner_functions import RunnerContext, update_trials
 
 
 class RunnerPlugin(PluginProtocol):
@@ -33,23 +33,17 @@ def apply_plugins(
     plugins: dict,
     entry_point: Literal["pre-trial", "post-action", "post-trial"],
     env: RenderEnv,
-    settings: dict,
-    episode: int,
-    actions: list[int] | int | None,
+    run_context: RunnerContext,
     strict_validation: bool = False,
 ):
     plugin_list = check_plugin_entry(plugins=plugins, entry_point=entry_point)
 
     for pl in plugin_list:
-        required = validate_plugin_settings(pl, settings, strict=strict_validation)
+        required = validate_plugin_settings(
+            pl, run_context.settings, strict=strict_validation
+        )
         if required:
-            pl.modify(
-                env=env,
-                context=env.context,
-                settings=settings,
-                episode=episode,
-                actions=actions,
-            )
+            pl.modify(env=env, context=env.context, run_context=run_context)
 
 
 class MiscUpdateMid(RunnerPlugin):
@@ -71,7 +65,9 @@ class MiscUpdateTwoStep(RunnerPlugin):
 class TimeUpdateMid(RunnerPlugin):
     required_settings: ClassVar[list[str] | None] = ["reward"]
 
-    def modify(self, *, episode, settings, env, **kwargs):
+    def modify(self, *, run_context, env, **kwargs):
+        episode = run_context.episode
+        settings = run_context.settings
         settings["reward"][episode] = (
             settings["reward"][episode] - env.info_dict[1]["render"][-1].duration
         )
@@ -80,9 +76,10 @@ class TimeUpdateMid(RunnerPlugin):
 class DelayUpdateHcp(RunnerPlugin):
     required_settings: ClassVar[list[str] | None] = ["delay"]
 
-    def modify(self, *, settings, env, episode, **kwargs):
-        settings["delay"][episode] = env.remainder
-        update_trials(settings, env, episode)
+    def modify(self, *, env, run_context, **kwargs):
+        episode = run_context.episode
+        run_context.settings["delay"][episode] = env.remainder
+        update_trials(run_context.settings, env, episode)
 
 
 class StairCaseMid(RunnerPlugin):
@@ -91,13 +88,16 @@ class StairCaseMid(RunnerPlugin):
     def __init__(self, trial_counter=0):
         self.trial_counter = trial_counter
 
-    def modify(self, *, settings, episode, env, actions, **kwargs):
-        if settings["condition"][episode] in ["win-large", "win-small"]:
+    def modify(self, *, env, run_context: RunnerContext, **kwargs):
+        if run_context.current_condition_name in ["win-large", "win-small"]:
             self.trial_counter += 1
 
             if (self.trial_counter % 3) == 0:
                 adjustment = (
-                    -0.025 if (np.nansum(actions) / (episode + 1)) < 0.4 else 0.025
+                    -0.025
+                    if (np.nansum(run_context.actions) / (run_context.episode + 1))
+                    < 0.4
+                    else 0.025
                 )
             else:
                 adjustment = 0
@@ -110,17 +110,15 @@ class StairCaseMid(RunnerPlugin):
 
 
 class AddRemainder(RunnerPlugin):
-    required_settings: ClassVar[list[str] | None] = ["add_remainder"]
-
-    def modify(self, *, env, settings, context, input_handler, **kwargs):
-        if env.remainder > 0 and settings["add_remainder"]:
+    def modify(self, *, env, run_context, context, **kwargs):
+        if env.remainder > 0 and run_context.add_remainder:
             rm_onset = context.get_time()
 
             env.context.render.wait(
                 context=context,
                 time=env.remainder,
                 start=rm_onset,
-                input_handler=input_handler,
+                input_handler=context.input_handler,
                 poll_keys=True,
             )
 

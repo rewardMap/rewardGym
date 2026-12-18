@@ -1,4 +1,4 @@
-from rewardgym.runner.psychopy_utils import check_plugin_entry
+from rewardgym.runner.plugins import check_plugin_entry
 
 
 def test_plugins_none():
