@@ -1,7 +1,7 @@
 from collections import defaultdict
 from dataclasses import dataclass, fields
 from typing import Any
-
+from numpy.typing import NDArray
 from ..render.contexts import StepContext
 
 
@@ -85,6 +85,8 @@ class Step:
     reward: Any | None = None
     action: Any | None = None
     reaction_time: Any | None = None
+    episode: int | None = None
+    step: int | None = None
 
     def __post_init__(self):
         if self.events is None:
@@ -106,14 +108,53 @@ class Event:
 
 class EnvironmentTracker:
     def __init__(self):
-        self.steps = []
+        self.reset()
+
+    def start_episode(self):
+        """
+        Increase episode counter by 1, sets step counter to 0.
+        """
+        self.episode += 1
+        self.step = 0
 
     def add_step(self, obs: Any | None = None):
-        self.steps.append(Step(obs=obs))
+        """
+        Add a new step to the tracker. Afterwards increase step counter
+        by one.
+
+        Parameters
+        ----------
+        obs : Any | None, optional
+            The observation at this point, by default None
+        """
+        self.steps.append(Step(obs=obs, step=self.step, episode=self.episode))
+        self.step += 1
 
     def add_event(
-        self, action=None, frame=None, reaction_time=None, duration=None, name=None
+        self,
+        action: int | None = None,
+        frame: NDArray | None = None,
+        reaction_time: float | None = None,
+        duration: float | None = None,
+        name: str | None = None,
     ):
+        """
+        Adds event information to the last step in the self.step list. Usually
+        this would be information pertaining to a routine.
+
+        Parameters
+        ----------
+        action : int | None, optional
+            action taken by the agent or that was submitted to the environment, by default None
+        frame : NDArray | None, optional
+            a rendered frame, usually a 3D RGB array, by default None
+        reaction_time : float | None, optional
+            reaction time pertaining to the action, by default None
+        duration : float | None, optional
+            duration of the event, by default None
+        name : str | None, optional
+            name of the event, by default None
+        """
         current_step = self.steps[-1]
         event = Event(
             frame=frame,
@@ -132,10 +173,24 @@ class EnvironmentTracker:
 
     def finalize_step(
         self,
-        reward: int | float or None = None,
+        reward: float | None = None,
         next_obs: Any | None = None,
         action: Any | None = None,
     ):
+        """
+        Adds additional information to the last step in the steps list.
+        Usually, when the next .step is being called. Used to add next obs,
+        actions and rewards.
+
+        Parameters
+        ----------
+        reward : float | None, optional
+            Reward outcome of the step, by default None
+        next_obs : Any | None, optional
+            The observation of the next step, by default None
+        action : Any | None, optional
+            The action that lead to next obs, by default None
+        """
         current_step = self.steps[-1]
         current_step.reward = reward
         current_step.next_obs = next_obs
@@ -152,13 +207,32 @@ class EnvironmentTracker:
         return [getattr(step, step_field) for step in self.steps]
 
     def get_data(self) -> dict[str, list]:
+        """
+        Return data from all steps in a dictionary.
+
+        Returns
+        -------
+        dict[str, list]
+            _description_
+        """
         return {
             field.name: [getattr(step, field.name) for step in self.steps]
             for field in fields(Step)
         }
 
-    def reset(self):
+    def clear_steps(self):
+        """
+        Clears steps list and sets step counter to 0.
+        """
         self.steps = []
+        self.step = 0
+
+    def reset(self):
+        """
+        Clears steps list, sets episodes back to -1 and step counter to 0.
+        """
+        self.clear_steps()
+        self.episode = -1
 
 
 @dataclass

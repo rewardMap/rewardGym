@@ -192,6 +192,7 @@ class BaseEnv(Env):
         self.reward = 0
 
         observation = self._get_obs()
+        self.tracker.start_episode()
         self.tracker.add_step(obs=observation)
 
         info = self._get_info()
@@ -338,12 +339,12 @@ class BaseEnv(Env):
         return current_graph[action]
 
     def _reward_handling(self):
+        reward = 0
+
         if self.condition is not None and "reward" in self.condition:
-            reward = self.condition["reward"]
+            reward = self.condition.get("reward")
         elif self.agent_location in self.reward_locations:
             reward = self.reward_locations[self.agent_location]()
-        else:
-            reward = 0
 
         for relation in self.reward_relations:
             relation.apply(
@@ -352,6 +353,33 @@ class BaseEnv(Env):
 
         return reward
 
+    def clear_tracker(self, reset: bool = False):
+        """
+        Clear list of steps in tracker class, or reset the entire tracker.
+
+        Parameters
+        ----------
+        reset : bool, optional
+            If the tracker should be hard reset, by default False
+        """
+        if not reset:
+            self.tracker.clear_steps()
+        else:
+            self.tracker.reset()
+
     @property
-    def is_simulation(self):
+    def is_simulation(self) -> bool:
+        """
+        If the environment is in simulation or render mode. Returns True if
+        "simulation" or "headless" are part of render_backend or
+        render_backend is None.
+
+        Returns
+        -------
+        bool
+            If the backend should be run in simulation mode.
+        """
+        if self.render_backend is None:
+            return True
+
         return "simulation" in self.render_backend or "headless" in self.render_backend
